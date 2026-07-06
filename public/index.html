@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTML → 公開URL 自動デプロイ</title>
+<style>
+  :root {
+    --bg: #0f1220; --card: #191d2e; --line: #2a3050; --fg: #e8ebf5;
+    --sub: #9aa3c0; --accent: #5b8cff; --accent2: #7c5bff; --ok: #34d399; --err: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+    background: radial-gradient(1200px 600px at 70% -10%, #232a4a 0%, var(--bg) 55%);
+    color: var(--fg); min-height: 100vh; display: flex; justify-content: center;
+    padding: 40px 20px;
+  }
+  .wrap { width: 100%; max-width: 620px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--sub); font-size: 14px; margin: 0 0 24px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    padding: 24px; box-shadow: 0 12px 40px rgba(0,0,0,.35);
+  }
+  .drop {
+    border: 2px dashed var(--line); border-radius: 14px; padding: 36px 20px;
+    text-align: center; cursor: pointer; transition: .15s; background: #12162480;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #1a2038; }
+  .drop .big { font-size: 15px; font-weight: 600; }
+  .drop .small { color: var(--sub); font-size: 13px; margin-top: 6px; }
+  .file { margin-top: 14px; font-size: 14px; display: none; align-items: center; gap: 8px; }
+  .file.show { display: flex; }
+  .file .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  label { display: block; font-size: 13px; color: var(--sub); margin: 20px 0 6px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .prefix { color: var(--sub); font-size: 13px; white-space: nowrap; }
+  input[type=text] {
+    flex: 1; background: #0f1322; border: 1px solid var(--line); color: var(--fg);
+    border-radius: 10px; padding: 11px 12px; font-size: 14px; outline: none; min-width: 0;
+  }
+  input[type=text]:focus { border-color: var(--accent); }
+  button.go {
+    margin-top: 22px; width: 100%; border: 0; border-radius: 12px; padding: 14px;
+    font-size: 15px; font-weight: 700; color: white; cursor: pointer;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+  }
+  button.go:disabled { opacity: .45; cursor: not-allowed; }
+  .log {
+    margin-top: 20px; display: none; background: #0d1120; border: 1px solid var(--line);
+    border-radius: 12px; padding: 14px 16px; font-size: 13px; max-height: 220px; overflow: auto;
+  }
+  .log.show { display: block; }
+  .log .line { padding: 3px 0; color: var(--sub); }
+  .log .line.now { color: var(--fg); }
+  .result { margin-top: 18px; display: none; }
+  .result.show { display: block; }
+  .urlbox {
+    display: flex; gap: 8px; align-items: center; background: #0d1120;
+    border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  }
+  .urlbox a { color: var(--accent); text-decoration: none; word-break: break-all; font-size: 14px; flex:1; }
+  .badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .badge.ok { background: #0e3b2e; color: var(--ok); }
+  .badge.wait { background: #3b360e; color: #fcd34d; }
+  .btns { display: flex; gap: 8px; margin-top: 10px; }
+  .btns a, .btns button {
+    flex: 1; text-align: center; text-decoration: none; font-size: 13px; padding: 10px;
+    border-radius: 10px; border: 1px solid var(--line); background: #141a2e; color: var(--fg); cursor: pointer;
+  }
+  .err { color: var(--err); font-size: 13px; margin-top: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>HTML → 公開URL 自動デプロイ</h1>
+  <p class="lead">HTMLファイルを置くだけで、GitHubに公開して閲覧用URLを発行します。</p>
+
+  <div class="card">
+    <div class="drop" id="drop">
+      <div class="big">HTMLファイルをドラッグ&ドロップ</div>
+      <div class="small">またはクリックして選択</div>
+      <input type="file" id="fileInput" accept=".html,.htm" hidden>
+    </div>
+    <div class="file" id="fileMeta"><span class="dot"></span><span id="fileName"></span></div>
+
+    <label for="repo">公開URL名（英数字・ハイフン）</label>
+    <div class="row">
+      <span class="prefix" id="prefix">…github.io/</span>
+      <input type="text" id="repo" placeholder="例: btob-ai-search" autocomplete="off">
+    </div>
+
+    <button class="go" id="go" disabled>公開する</button>
+
+    <div class="log" id="log"></div>
+
+    <div class="result" id="result">
+      <div class="urlbox">
+        <a id="resultUrl" href="#" target="_blank"></a>
+        <span class="badge wait" id="badge">反映待ち</span>
+      </div>
+      <div class="btns">
+        <a id="openBtn" href="#" target="_blank">サイトを開く</a>
+        <button id="copyBtn">URLをコピー</button>
+        <a id="repoBtn" href="#" target="_blank">リポジトリ</a>
+      </div>
+    </div>
+    <div class="err" id="err"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let fileContent = null, fileName = null;
+
+// 公開先アカウントを取得してURLプレフィックス表示に反映
+fetch('/config').then(r => r.json()).then(c => {
+  if (c.owner) $('prefix').textContent = c.owner + '.github.io/';
+}).catch(() => {});
+
+function slug(s){
+  return s.replace(/\.html?$/i,'').toLowerCase()
+    .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').replace(/-{2,}/g,'-').slice(0,90);
+}
+function pickFile(file){
+  if(!file) return;
+  fileName = file.name;
+  const r = new FileReader();
+  r.onload = () => {
+    fileContent = r.result;
+    $('fileName').textContent = fileName + ' （' + Math.round(file.size/1024) + ' KB）';
+    $('fileMeta').classList.add('show');
+    if(!$('repo').value) $('repo').value = slug(fileName);
+    updateGo();
+  };
+  r.readAsText(file);
+}
+function updateGo(){ $('go').disabled = !(fileContent && $('repo').value.trim()); }
+
+const drop = $('drop');
+drop.addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', e => pickFile(e.target.files[0]));
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => pickFile(e.dataTransfer.files[0]));
+$('repo').addEventListener('input', updateGo);
+
+function addLog(msg){
+  const el = $('log');
+  el.classList.add('show');
+  document.querySelectorAll('.log .line.now').forEach(n=>n.classList.remove('now'));
+  const d = document.createElement('div');
+  d.className = 'line now'; d.textContent = '› ' + msg;
+  el.appendChild(d); el.scrollTop = el.scrollHeight;
+}
+
+$('go').addEventListener('click', async () => {
+  $('go').disabled = true;
+  $('result').classList.remove('show');
+  $('err').textContent = '';
+  $('log').innerHTML = '';
+  addLog('デプロイを開始します…');
+
+  const resp = await fetch('/deploy', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ repoName: $('repo').value.trim(), filename: fileName, htmlContent: fileContent })
+  });
+
+  if(!resp.ok){
+    try { const j = await resp.json(); $('err').textContent = j.error || 'エラーが発生しました'; }
+    catch { $('err').textContent = 'エラーが発生しました'; }
+    $('go').disabled = false; return;
+  }
+
+  // SSE を手で読む
+  const reader = resp.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  while(true){
+    const {done, value} = await reader.read();
+    if(done) break;
+    buf += dec.decode(value, {stream:true});
+    const chunks = buf.split('\n\n'); buf = chunks.pop();
+    for(const chunk of chunks){
+      const ev = (chunk.match(/event: (.*)/)||[])[1];
+      const dataLine = (chunk.match(/data: (.*)/)||[])[1];
+      if(!dataLine) continue;
+      const data = JSON.parse(dataLine);
+      if(ev==='step') addLog(data.message);
+      else if(ev==='ping') addLog('反映確認中… (HTTP ' + data.code + ')');
+      else if(ev==='error'){ $('err').textContent = data.message; }
+      else if(ev==='done') showResult(data);
+    }
+  }
+  $('go').disabled = false;
+});
+
+function showResult(d){
+  $('result').classList.add('show');
+  $('resultUrl').textContent = d.url; $('resultUrl').href = d.url;
+  $('openBtn').href = d.url; $('repoBtn').href = d.repo;
+  const badge = $('badge');
+  if(d.live){ badge.className='badge ok'; badge.textContent='公開中 ✓'; addLog('公開完了！'); }
+  else { badge.className='badge wait'; badge.textContent='反映待ち（数分後に開いてください）'; }
+}
+$('copyBtn').addEventListener('click', () => {
+  navigator.clipboard.writeText($('resultUrl').textContent);
+  $('copyBtn').textContent = 'コピーしました'; setTimeout(()=>$('copyBtn').textContent='URLをコピー',1500);
+});
+</script>
+</body>
+</html>
